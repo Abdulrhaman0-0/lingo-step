@@ -91,5 +91,25 @@ class FinalUIRenderTests(unittest.TestCase):
             self.assertEqual(store.summary()["correct"], 1)
 
 
+    def test_app_starts_windowed_with_native_close_button_available(self):
+        with patch("letterstars.ui.final_ui.tk.Tk") as tk_root, \
+             patch("letterstars.ui.final_ui.tk.Canvas"), \
+             patch.object(LingoStepApp, "render"):
+            app = LingoStepApp(Mock(), Mock(), Mock(), Mock(), Mock())
+
+        root = tk_root.return_value
+        self.assertFalse(app._kiosk_enabled)
+        self.assertFalse(app._kiosk_fallback)
+        root.geometry.assert_called_once_with("1100x770")
+        root.attributes.assert_not_called()
+        root.overrideredirect.assert_not_called()
+        self.assertEqual(
+            [call.args[0] for call in root.after.call_args_list],
+            [150, 30_000],
+        )
+        bindings = [call.args[0] for call in root.bind.call_args_list]
+        self.assertIn("<Escape>", bindings)
+        self.assertIn("<F11>", bindings)
+
 if __name__=="__main__":
     unittest.main()
