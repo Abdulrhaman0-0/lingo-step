@@ -111,5 +111,39 @@ class FinalUIRenderTests(unittest.TestCase):
         self.assertIn("<Escape>", bindings)
         self.assertIn("<F11>", bindings)
 
+    def test_touch_exit_target_is_large_and_present_on_every_screen(self):
+        for screen in ("welcome","home","learn","revision","progress","pairing"):
+            with self.subTest(screen=screen):
+                _,targets=ScreenPainter().render(screen)
+                exit_bounds=next(bounds for action,bounds in targets if action=="exit")
+                self.assertGreaterEqual(exit_bounds[2]-exit_bounds[0],96)
+                self.assertGreaterEqual(exit_bounds[3]-exit_bounds[1],96)
+
+    def test_exit_action_opens_touch_confirmation(self):
+        app=LingoStepApp.__new__(LingoStepApp)
+        app.confirm_exit=Mock()
+        app.action("exit")
+        app.confirm_exit.assert_called_once_with()
+
+    def test_close_stops_camera_microphone_and_voice(self):
+        app=LingoStepApp.__new__(LingoStepApp)
+        app._closing=False
+        app.camera_live=True
+        app.camera=Mock()
+        app.mic_busy=True
+        app.speech=Mock()
+        app._mic_thread=Mock()
+        app._mic_thread.is_alive.return_value=False
+        app.lesson=Mock()
+        app.root=Mock()
+
+        app.close()
+
+        app.camera.close.assert_called_once_with()
+        app.speech.stop.assert_called_once_with()
+        app.lesson.voice.stop.assert_called_once_with()
+        app.root.destroy.assert_called_once_with()
+        self.assertTrue(app._closing)
+
 if __name__=="__main__":
     unittest.main()
