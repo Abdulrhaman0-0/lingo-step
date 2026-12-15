@@ -277,6 +277,12 @@ class ScreenPainter:
                 self.centered(x+26,y+26,c,19,"#FFFFFF" if mastered else "#A3A6AD",True,False)
             self.button("pair","ربط حساب ولي الأمر",(175,686,614,764),BLUE,"#216A94","#FFFFFF",22)
             self.button("back","العودة للرحلة",(655,686,1100,764),GOLD,"#A98319",INK,22)
+        # Large, persistent touch target for exiting the application. It is
+        # drawn on every screen, including the parent-pairing dialog artwork.
+        self.rect((1168,100,1268,200),"#E6D5CE",50)
+        self.rect((1168,92,1268,192),CORAL,50)
+        self.icon("close",1218,142,42,"#FFFFFF")
+        self.targets.append(("exit",(1168,92,1268,192)))
         if status:
             self.rect((300,844,980,894),"#FFF1CF",18)
             self.centered(640,869,status[:70],17,"#78501D",True)
@@ -301,10 +307,11 @@ class LingoStepApp:
         self._kiosk_fallback=False
         self.root.bind("<Escape>",lambda _:self.set_kiosk(False))
         self.root.bind("<F11>",lambda _:self.set_kiosk(not self._kiosk_enabled))
-        self.root.protocol("WM_DELETE_WINDOW",self.close)
+        self.root.protocol("WM_DELETE_WINDOW",self.confirm_exit)
         self.page="welcome";self.name="";self.status="";self.video=None
         self.camera_live=False;self.mic_busy=False;self.name_entry=None
         self._entry_window=None
+        self._closing=False;self._mic_thread=None;self._exit_dialog=None
         self._photo=None;self._targets=[];self._thread_messages=queue.Queue()
         # Start windowed so the desktop title bar (including its X close button)
         # is available without a keyboard. Exhibition fullscreen remains optional
@@ -401,7 +408,9 @@ class LingoStepApp:
         self._sync_in_background()
 
     def action(self,action):
-        if action=="create":
+        if action=="exit":
+            self.confirm_exit()
+        elif action=="create":
             name=self.name_entry.get() if self.name_entry else ""
             try:
                 self.select(self.store.create_student(name))
@@ -452,6 +461,53 @@ class LingoStepApp:
                 self._sync_in_background()
                 self.pairing_dialog(short_pairing_code(info["pairing_code"]))
 
+    def confirm_exit(self):
+        """Show a large-button confirmation dialog that works on touchscreens."""
+        existing=getattr(self,"_exit_dialog",None)
+        if existing is not None:
+            try:
+                if existing.winfo_exists():
+                    existing.lift()
+                    return
+            except tk.TclError:
+                pass
+        window=tk.Toplevel(self.root)
+        self._exit_dialog=window
+        window.title("إغلاق LingoStep")
+        window.geometry("660x300")
+        window.resizable(False,False)
+        window.transient(self.root)
+        window.configure(bg=IVORY)
+        prompt=("يوجد تسجيل صوتي جارٍ. هل تريد إيقافه وإغلاق التطبيق؟"
+                if self.mic_busy else "هل تريد إغلاق تطبيق LingoStep؟")
+        tk.Label(window,text=prompt,font=("Arial",21,"bold"),bg=IVORY,
+                 fg=INK,wraplength=590,justify="center").pack(
+                     fill="x",padx=24,pady=(42,30))
+        buttons=tk.Frame(window,bg=IVORY)
+        buttons.pack(fill="x",padx=30,pady=8)
+
+        def cancel():
+            if window.winfo_exists():
+                window.destroy()
+            self._exit_dialog=None
+
+        def accept():
+            cancel()
+            self.close()
+
+        tk.Button(buttons,text="إغلاق التطبيق",command=accept,width=18,height=2,
+                  font=("Arial",18,"bold"),bg=CORAL,fg="#FFFFFF",
+                  activebackground="#E85E43",activeforeground="#FFFFFF",
+                  relief="flat",bd=0).pack(side="right",expand=True,padx=12)
+        tk.Button(buttons,text="متابعة التعلم",command=cancel,width=18,height=2,
+                  font=("Arial",18,"bold"),bg="#DDEEFF",fg=TEAL,
+                  activebackground="#C8E4F8",relief="flat",bd=0).pack(
+                      side="left",expand=True,padx=12)
+        window.protocol("WM_DELETE_WINDOW",cancel)
+        window.wait_visibility()
+        window.grab_set()
+        window.focus_force()
+
     def logout(self):
         if self.mic_busy:
             return
@@ -496,7 +552,11 @@ class LingoStepApp:
             for action, bounds in state["targets"]:
                 x1,y1,x2,y2=bounds
                 if x1 <= x <= x2 and y1 <= y <= y2:
-                    if action == "close":
+                    if action == "exit":
+                        window.destroy()
+                        self._exit_dialog=None
+                        self.confirm_exit()
+                    elif action == "close":
                         window.destroy()
                     elif action == "copy":
                         self.root.clipboard_clear()
@@ -518,7 +578,7 @@ class LingoStepApp:
         profiles=self.store.students()
         window=tk.Toplevel(self.root)
         window.title("اختيار الطفل")
-        window.geometry("520x450")
+        window.geometry("520x530")
         window.transient(self.root)
         tk.Label(window,text="اختار حساب الطفل",font=("Arial",22,"bold")).pack(pady=14)
         listing=tk.Listbox(window,font=("Arial",18),height=10,justify="right")
@@ -532,7 +592,11 @@ class LingoStepApp:
                 window.destroy()
                 self.select(child_id)
         listing.bind("<Double-Button-1>",choose)
-        tk.Button(window,text="متابعة",font=("Arial",19),command=choose).pack(pady=14)
+        tk.Button(window,text="متابعة",font=("Arial",19),command=choose).pack(pady=10)
+        tk.Button(window,text="إغلاق التطبيق",
+                  font=("Arial",17,"bold"),bg=CORAL,fg="#FFFFFF",height=2,
+                  relief="flat",command=lambda:(window.destroy(),self.confirm_exit())
+                  ).pack(fill="x",padx=18,pady=8)
         window.wait_visibility()
         window.grab_set()
 
@@ -619,7 +683,8 @@ class LingoStepApp:
                                            self.speech.last_transcript))
             except Exception as exc:
                 self._thread_messages.put(("error",str(exc)))
-        threading.Thread(target=work,daemon=True).start()
+        self._mic_thread=threading.Thread(target=work,daemon=True)
+        self._mic_thread.start()
 
     def poll_workers(self):
         try:
@@ -650,7 +715,8 @@ class LingoStepApp:
             print("Audio playback error:", audio_error, flush=True)
             self.status="الصوت لم يعمل — افحص السماعة وشغّل فحص الصوت من الطرفية"
             self.render()
-        self.root.after(150,self.poll_workers)
+        if not getattr(self,"_closing",False):
+            self.root.after(150,self.poll_workers)
 
     def answer_feedback(self, result):
         feedback = self.feedback.answer(result)
@@ -663,17 +729,35 @@ class LingoStepApp:
             self.status += " — تعذر تشغيل الصوت: " + str(exc)[:35]
 
     def _sync_in_background(self):
-        if self.cloud and self.cloud.enabled:
+        if (self.cloud and self.cloud.enabled and
+                not getattr(self,"_closing",False)):
             threading.Thread(target=self.cloud.sync_once,daemon=True).start()
 
     def periodic_sync(self):
         # Retry unsynced events even when no new lesson occurs after reconnect.
-        self._sync_in_background()
-        self.root.after(30_000,self.periodic_sync)
+        if not getattr(self,"_closing",False):
+            self._sync_in_background()
+            self.root.after(30_000,self.periodic_sync)
 
     def close(self):
+        if getattr(self,"_closing",False):
+            return
+        self._closing=True
         self.stop_camera()
-        self.lesson.voice.stop()
+        if self.mic_busy:
+            try:
+                self.speech.stop()
+            except Exception:
+                pass
+            worker=getattr(self,"_mic_thread",None)
+            if worker is not None and worker.is_alive():
+                worker.join(timeout=1.0)
+        try:
+            self.lesson.voice.stop()
+        except Exception:
+            pass
+        # Unacknowledged cloud events stay in the durable local outbox and are
+        # retried idempotently the next time the app starts.
         self.root.destroy()
 
     def run(self):
