@@ -116,6 +116,15 @@ class VoskSpeechClassifier:
         except (ImportError, OSError, RuntimeError, FileNotFoundError) as exc:
             self.error = str(exc)
 
+    def stop(self):
+        """Stop an active sounddevice recording when the application is closing."""
+        try:
+            import sounddevice as sd
+            sd.stop()
+        except Exception:
+            # The audio backend may already be stopped or unavailable.
+            pass
+
     def recognize_letter(self, audio=None):
         if not self.ready:
             raise RuntimeError("Vosk unavailable: " + self.error)
