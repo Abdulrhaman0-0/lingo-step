@@ -306,11 +306,11 @@ class LingoStepApp:
         self.camera_live=False;self.mic_busy=False;self.name_entry=None
         self._entry_window=None
         self._photo=None;self._targets=[];self._thread_messages=queue.Queue()
-        # The Pi desktop window manager may ignore -fullscreen before the window
-        # has been mapped. Apply it after the UI exists, then check the result.
+        # Start windowed so the desktop title bar (including its X close button)
+        # is available without a keyboard. Exhibition fullscreen remains optional
+        # through F11, and Escape returns to this normal windowed mode.
         self.render();self.root.after(150,self.poll_workers)
         self.root.after(30_000,self.periodic_sync)
-        self.root.after(250,lambda:self.set_kiosk(True))
 
     def set_kiosk(self,enabled):
         """Switch between exhibition full screen and a normal maintenance window."""
